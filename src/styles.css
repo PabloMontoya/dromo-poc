@@ -79,7 +79,11 @@ progress { accent-color: var(--accent); }
   border-radius: 999px;
   font-size: 12px; line-height: 1;
 }
-.chip.ok{ border-color: rgba(46,204,113,.35); }
+.chip.ok{
+  background: var(--ok);
+  border-color: rgba(46, 204, 113, .6);
+  color: #001226; /* dark text for contrast on green */
+}
 .chip.bad{ border-color: rgba(255,107,107,.35); }
 
 /* Generic panel padding (used by mapping section) */

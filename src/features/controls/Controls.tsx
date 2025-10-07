@@ -59,7 +59,7 @@ export default function Controls({
 
           {/* Live status chips: uses aria-live="polite" so updates are announced non-intrusively */}
           <div className="chips" role="status" aria-live="polite">
-            <span className="chip">Phase: {phase}</span>
+            <span className={`chip ${phase === 'done' ? 'ok' : ''}`}>Phase: {phase}</span>
             <span className="chip">Rows: {totalRows}</span>
             <span className="chip bad">Errors (total): {errorsTotal}</span>
             <span className="chip bad">Errors (in view): {windowErrorCount}</span>
