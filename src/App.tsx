@@ -27,90 +27,70 @@ export default function App() {
 
   // grid container ref for scrolling into view
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const hasScrolledRef = useRef(false); // avoid double-scroll in StrictMode dev
 
   useEffect(() => {
     if (mountedRef.current) return;
     mountedRef.current = true;
 
-    workerRef.current = new Worker(
-      new URL('./workers/csv.worker.ts', import.meta.url),
-      { type: 'module' }
-    );
+    workerRef.current = new Worker(new URL('./workers/csv.worker.ts', import.meta.url), { type: 'module' });
 
     workerRef.current.onmessage = (e: MessageEvent<any>) => {
       const msg = e.data;
       switch (msg.type) {
         case 'PROGRESS':
-          dispatch(setPhase(msg.phase));
-          dispatch(setProgress(msg.percent));
+          dispatch(setPhase(msg.phase)); dispatch(setProgress(msg.percent));
           break;
         case 'READY':
-          // After PARSE_HEADERS: total can be 0, headers populated.
-          // After PARSE_AND_VALIDATE: total > 0, headers already known.
-          dispatch(setReady({
-            total: msg.total,
-            headers: msg.headers,
-            errorsTotal: msg.errorsTotal,
-          }));
+          dispatch(setReady({ total: msg.total, headers: msg.headers, errorsTotal: msg.errorsTotal }));
+          // When we get the first READY that includes actual rows, scroll into view once.
+          if (!hasScrolledRef.current && msg.total > 0) {
+            hasScrolledRef.current = true;
+            requestAnimationFrame(() => {
+              gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          }
           break;
         case 'WINDOW_DATA':
-          dispatch(setWindow({
-            start: msg.start, end: msg.end, rows: msg.rows, errors: msg.errors
-          }));
+          dispatch(setWindow({ start: msg.start, end: msg.end, rows: msg.rows, errors: msg.errors }));
           dispatch(setWindowErrorCount(msg.windowErrorCount));
           break;
         case 'DONE':
-          dispatch(setPhase('done'));
-          break;
+          dispatch(setPhase('done')); break;
         case 'ERROR':
-          dispatch(setError(msg.error));
-          break;
-        default:
-          break;
+          dispatch(setError(msg.error)); break;
       }
     };
 
-    return () => {
-      workerRef.current?.terminate();
-      workerRef.current = null;
-      mountedRef.current = false;
-    };
+    return () => { workerRef.current?.terminate(); workerRef.current = null; mountedRef.current = false; };
   }, [dispatch]);
 
-  // Ask the worker for whatever slice is visible.
   useEffect(() => {
     workerRef.current?.postMessage({ type: 'GET_WINDOW', ...viewport });
   }, [viewport]);
 
-  // Called when the user picks a file. We only parse headers here.
   const onFileSelected = (file: File) => {
     fileRef.current = file;
     workerRef.current?.postMessage({ type: 'PARSE_HEADERS', file });
+    hasScrolledRef.current = false; // reset between runs
   };
 
-  // Called when the user clicks "Start parse & validate" (after mapping chosen).
   const onStart = () => {
     const file = fileRef.current;
-    if (!file) return;
-    if (!mapping || Object.keys(mapping).length === 0) return;
+    if (!file || !mapping || Object.keys(mapping).length === 0) return;
 
-    // Scroll grid into view when we start parsing.
-    gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-    workerRef.current?.postMessage({
-      type: 'PARSE_AND_VALIDATE',
-      file,
-      map: { mapping },
+    // Scroll after the next paint so layout (e.g., mapping collapse) is reflected.
+    requestAnimationFrame(() => {
+      gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+
+    workerRef.current?.postMessage({ type: 'PARSE_AND_VALIDATE', file, map: { mapping } });
   };
 
   return (
     <>
       <Controls onFileSelected={onFileSelected} onStart={onStart} />
-      {/* Wrap grid in a div with ref so we can scroll to it */}
-      <div ref={gridRef}>
-        <Grid />
-      </div>
+      <Grid ref={gridRef} />
     </>
   );
 }
