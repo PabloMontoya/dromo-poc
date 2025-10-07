@@ -1,4 +1,6 @@
+// src/features/controls/Controls.tsx
 import { useDispatch, useSelector } from 'react-redux';
+import { useState } from 'react';
 import type { RootState } from '../../app/store';
 import { setMapping } from '../upload/uploadSlice';
 
@@ -14,6 +16,8 @@ export default function Controls({
   const dispatch = useDispatch();
   const { phase, progress, headers, totalRows, mapping, windowErrorCount, errorsTotal } =
     useSelector((s: RootState) => s.upload);
+
+  const [collapsed, setCollapsed] = useState(false);
 
   const handleMapChange = (csvHeader: string, targetField: string) => {
     const next = { ...mapping, [csvHeader]: targetField };
@@ -36,28 +40,32 @@ export default function Controls({
             }}
           />
           <progress className="progress" value={progress} max={100} aria-label="Progress" />
-          <div
-            className="chips"
-            role="status" /* polite live region for updates */ /* MDN/WAI recommend this */
-            aria-live="polite"
-          >
+          <div className="chips" role="status" aria-live="polite">
             <span className="chip">Phase: {phase}</span>
             <span className="chip">Rows: {totalRows}</span>
             <span className="chip bad">Errors (total): {errorsTotal}</span>
             <span className="chip bad">Errors (in view): {windowErrorCount}</span>
           </div>
+          {headers.length > 0 && (
+            <button onClick={() => setCollapsed((v) => !v)}>
+              {collapsed ? 'Show mapping' : 'Hide mapping'}
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="panel">
-        {/* Mapping UI */}
-        {headers.length > 0 && (
+      {!collapsed && headers.length > 0 && (
+        <div className="panel">
           <div style={{ display: 'grid', gap: 8, maxWidth: 720 }}>
             <h4 style={{ margin: 0 }}>Column Mapping</h4>
             {TARGET_FIELDS.map((target) => (
               <div key={target} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <label style={{ minWidth: 170 }}>{target} ←</label>
-                <select className="select" defaultValue="" onChange={(e) => handleMapChange(e.target.value, target)}>
+                <select
+                  className="select"
+                  defaultValue=""
+                  onChange={(e) => handleMapChange(e.target.value, target)}
+                >
                   <option value="">(choose CSV column)</option>
                   {headers.map((h) => (
                     <option key={h} value={h}>
@@ -76,8 +84,8 @@ export default function Controls({
               )}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,11 +1,11 @@
-// src/features/grid/Grid.tsx (react-window v1)
 import * as React from 'react';
 import { FixedSizeList as List, type ListOnItemsRenderedProps } from 'react-window';
+import AutoSizer from 'react-virtualized-auto-sizer';
 import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '../../app/store';
 import { setViewport } from '../upload/uploadSlice';
 
-const ROW_HEIGHT = 34;
+const ROW_HEIGHT = 48;
 
 export default function Grid() {
   const dispatch = useDispatch();
@@ -19,29 +19,40 @@ export default function Grid() {
 
   const Row = ({ index, style }: { index: number; style: React.CSSProperties }) => {
     const chunk = windowCache;
-    let content: React.ReactNode = <em>loading…</em>;
+    let r: any = undefined;
+    let e: Record<string, string> | undefined;
 
     if (chunk && index >= chunk.start && index < chunk.end) {
       const localIdx = index - chunk.start;
-      const r = chunk.rows?.[localIdx];
-      const e = chunk.errors?.[localIdx];
-      // Guard to avoid "Cannot convert undefined or null to object"
-      const errorFields = e && typeof e === 'object' ? Object.keys(e as Record<string, string>) : [];
-
-      content = (
-        <>
-          <span className="cell id">{r?.transaction_id ?? ''}</span>
-          <span className="cell num">{r?.amount ?? ''}</span>
-          <span className="cell st">{r?.status ?? ''}</span>
-          <span className="cell dt">{r?.transaction_date ?? ''}</span>
-          <span className="cell err">{errorFields.join(', ')}</span>
-        </>
-      );
+      r = chunk.rows?.[localIdx];
+      e = chunk.errors?.[localIdx];
     }
 
+    const mkErrId = (field: string) => `row${index}-${field}-err`;
+
     return (
-      <div style={style} className="row">
-        {content}
+      <div className="row" style={style}>
+        <span className="cell" aria-invalid={e?.transaction_id ? 'true' : 'false'} aria-errormessage={e?.transaction_id ? mkErrId('transaction_id') : undefined}>
+          {r?.transaction_id ?? ''}
+          {e?.transaction_id && <span id={mkErrId('transaction_id')} className="err-msg">{e.transaction_id}</span>}
+        </span>
+
+        <span className="cell" aria-invalid={e?.amount ? 'true' : 'false'} aria-errormessage={e?.amount ? mkErrId('amount') : undefined}>
+          {(r?.amount ?? '').toString()}
+          {e?.amount && <span id={mkErrId('amount')} className="err-msg">{e.amount}</span>}
+        </span>
+
+        <span className="cell" aria-invalid={e?.status ? 'true' : 'false'} aria-errormessage={e?.status ? mkErrId('status') : undefined}>
+          {r?.status ?? ''}
+          {e?.status && <span id={mkErrId('status')} className="err-msg">{e.status}</span>}
+        </span>
+
+        <span className="cell" aria-invalid={e?.transaction_date ? 'true' : 'false'} aria-errormessage={e?.transaction_date ? mkErrId('transaction_date') : undefined}>
+          {r?.transaction_date ?? ''}
+          {e?.transaction_date && <span id={mkErrId('transaction_date')} className="err-msg">{e.transaction_date}</span>}
+        </span>
+
+        <span aria-hidden="true" />
       </div>
     );
   };
@@ -49,15 +60,32 @@ export default function Grid() {
   if (!totalRows) return null;
 
   return (
-    <List
-      height={500}
-      width={1000}
-      itemCount={totalRows}
-      itemSize={ROW_HEIGHT}
-      overscanCount={10}
-      onItemsRendered={onItemsRendered}
-    >
-      {Row}
-    </List>
+    <section className="grid-section" role="region" aria-label="Transactions">
+      <div className="grid-header">
+        <strong>ID</strong>
+        <strong>Amount</strong>
+        <strong>Status</strong>
+        <strong>Transaction date</strong>
+        <span />
+      </div>
+
+      {/* This container defines the sizing box for AutoSizer */}
+      <div className="grid-body">
+        <AutoSizer>
+          {({ width, height }) => (
+            <List
+              height={height}    // full available height
+              width={width}      // full available width
+              itemCount={totalRows}
+              itemSize={ROW_HEIGHT}
+              overscanCount={10}
+              onItemsRendered={onItemsRendered}
+            >
+              {Row}
+            </List>
+          )}
+        </AutoSizer>
+      </div>
+    </section>
   );
 }

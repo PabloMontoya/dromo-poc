@@ -25,6 +25,9 @@ export default function App() {
   const workerRef = useRef<Worker | null>(null);
   const mountedRef = useRef(false);
 
+  // grid container ref for scrolling into view
+  const gridRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (mountedRef.current) return;
     mountedRef.current = true;
@@ -44,7 +47,11 @@ export default function App() {
         case 'READY':
           // After PARSE_HEADERS: total can be 0, headers populated.
           // After PARSE_AND_VALIDATE: total > 0, headers already known.
-          dispatch(setReady({ total: msg.total, headers: msg.headers, errorsTotal: msg.errorsTotal }));
+          dispatch(setReady({
+            total: msg.total,
+            headers: msg.headers,
+            errorsTotal: msg.errorsTotal,
+          }));
           break;
         case 'WINDOW_DATA':
           dispatch(setWindow({
@@ -72,9 +79,7 @@ export default function App() {
 
   // Ask the worker for whatever slice is visible.
   useEffect(() => {
-    if (workerRef.current) {
-      workerRef.current.postMessage({ type: 'GET_WINDOW', ...viewport });
-    }
+    workerRef.current?.postMessage({ type: 'GET_WINDOW', ...viewport });
   }, [viewport]);
 
   // Called when the user picks a file. We only parse headers here.
@@ -88,6 +93,10 @@ export default function App() {
     const file = fileRef.current;
     if (!file) return;
     if (!mapping || Object.keys(mapping).length === 0) return;
+
+    // Scroll grid into view when we start parsing.
+    gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
     workerRef.current?.postMessage({
       type: 'PARSE_AND_VALIDATE',
       file,
@@ -98,7 +107,10 @@ export default function App() {
   return (
     <>
       <Controls onFileSelected={onFileSelected} onStart={onStart} />
-      <Grid />
+      {/* Wrap grid in a div with ref so we can scroll to it */}
+      <div ref={gridRef}>
+        <Grid />
+      </div>
     </>
   );
 }
