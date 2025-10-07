@@ -1,28 +1,24 @@
-// src/workers/csv.worker.ts
 /// <reference lib="webworker" />
 import Papa from 'papaparse';
 import { validateRow, type TargetRow } from '../utils/schema';
 
-type MapConfig = {
-  // mapping of CSV headers -> target keys, e.g.
-  // { "txn_id": "transaction_id", "amt": "amount", ... }
-  mapping: Record<string, keyof TargetRow>;
-};
+type MapConfig = { mapping: Record<string, keyof TargetRow> };
 
 type InMsg =
   | { type: 'PARSE_HEADERS'; file: File }
   | { type: 'PARSE_AND_VALIDATE'; file: File; map: MapConfig }
-  | { type: 'GET_WINDOW'; start: number; end: number }; // inclusive-exclusive
+  | { type: 'GET_WINDOW'; start: number; end: number };
 
 type OutMsg =
   | { type: 'PROGRESS'; phase: 'parsing' | 'validating'; percent: number }
-  | { type: 'READY'; total: number; headers: string[] }
+  | { type: 'READY'; total: number; headers: string[]; errorsTotal?: number }
   | {
       type: 'WINDOW_DATA';
       start: number;
       end: number;
       rows: TargetRow[];
       errors: Array<Record<string, string>>;
+      windowErrorCount: number;
     }
   | { type: 'DONE' }
   | { type: 'ERROR'; error: string };
@@ -30,18 +26,13 @@ type OutMsg =
 let rawHeaders: string[] = [];
 let mapped: TargetRow[] = [];
 let errorsAll: Array<Record<string, string>> = [];
+let errorsTotal = 0;
 
-const BATCH_SIZE = 1000; // batch validates & progress
+const BATCH_SIZE = 1000;
 
-function toTarget(
-  row: Record<string, any>,
-  map: MapConfig['mapping']
-): TargetRow {
+function toTarget(row: Record<string, any>, map: MapConfig['mapping']): TargetRow {
   const t: any = {};
-  for (const [csvCol, targetKey] of Object.entries(map)) {
-    t[targetKey] = row[csvCol];
-  }
-  // coerce types
+  for (const [csvCol, targetKey] of Object.entries(map)) t[targetKey] = row[csvCol];
   t.amount = Number(t.amount);
   return t as TargetRow;
 }
@@ -54,14 +45,12 @@ self.onmessage = async (e: MessageEvent<InMsg>) => {
       await new Promise<void>((resolve, reject) => {
         Papa.parse<Record<string, any>>(msg.file, {
           header: true,
-          // we are already inside a dedicated worker
           worker: false,
-          // Try to read just enough to get fields; if not, step+abort below handles it.
           preview: 1,
           step: (res, parser) => {
             if (res.meta?.fields?.length) {
               headers = res.meta.fields!;
-              parser.abort(); // stop early once we have headers
+              parser.abort();
             }
           },
           complete: () => resolve(),
@@ -69,42 +58,35 @@ self.onmessage = async (e: MessageEvent<InMsg>) => {
         });
       });
       rawHeaders = headers;
-      (self as any).postMessage({
-        type: 'READY',
-        total: 0,
-        headers,
-      } as OutMsg);
+      (self as any).postMessage({ type: 'READY', total: 0, headers } as OutMsg);
       return;
     }
 
     if (msg.type === 'PARSE_AND_VALIDATE') {
       mapped = [];
       errorsAll = [];
-      // rawHeaders stays from PARSE_HEADERS (but we’ll set it again in case)
+      errorsTotal = 0;
       rawHeaders = [];
 
       const { file, map } = msg;
 
-      // 1) PARSE (in worker) with Papa; stream rows via step.
+      // Parse streamingly in the worker (keeps UI thread free). :contentReference[oaicite:2]{index=2}
       await new Promise<void>((resolve, reject) => {
         let rowCount = 0;
         Papa.parse<Record<string, any>>(file, {
           header: true,
           skipEmptyLines: true,
-          worker: false, // already inside a real worker
+          worker: false,
           fastMode: true,
-          step: (res, parser) => {
+          step: (res) => {
             if (!rawHeaders.length && res.meta?.fields) rawHeaders = res.meta.fields!;
-            const trow = toTarget(res.data, map.mapping);
-            mapped.push(trow);
-
+            mapped.push(toTarget(res.data, map.mapping));
             rowCount++;
             if (rowCount % BATCH_SIZE === 0) {
-              // Best-effort parse progress (no exact total here until complete)
               (self as any).postMessage({
                 type: 'PROGRESS',
                 phase: 'parsing',
-                percent: Math.min(99, Math.floor((rowCount % (BATCH_SIZE * 10)) / (BATCH_SIZE * 10) * 100)),
+                percent: Math.min(99, 10 + ((rowCount % (BATCH_SIZE * 10)) / (BATCH_SIZE * 10)) * 89),
               } as OutMsg);
             }
           },
@@ -113,18 +95,20 @@ self.onmessage = async (e: MessageEvent<InMsg>) => {
         });
       });
 
-      // Inform UI that dataset is ready (with total rows + headers)
       (self as any).postMessage({
         type: 'READY',
         total: mapped.length,
         headers: rawHeaders,
       } as OutMsg);
 
-      // 2) VALIDATE in batches
+      // Validate in batches; compute global errorsTotal
       const total = mapped.length;
       errorsAll = new Array(total);
-      for (let i = 0; i < total; i += 1) {
-        errorsAll[i] = validateRow(mapped[i]);
+      errorsTotal = 0;
+      for (let i = 0; i < total; i++) {
+        const eobj = validateRow(mapped[i]);
+        errorsAll[i] = eobj;
+        if (Object.keys(eobj).length) errorsTotal++;
         if (i % BATCH_SIZE === 0 || i === total - 1) {
           (self as any).postMessage({
             type: 'PROGRESS',
@@ -134,6 +118,14 @@ self.onmessage = async (e: MessageEvent<InMsg>) => {
         }
       }
 
+      // Let UI know totals are ready (include errorsTotal now)
+      (self as any).postMessage({
+        type: 'READY',
+        total: mapped.length,
+        headers: rawHeaders,
+        errorsTotal,
+      } as OutMsg);
+
       (self as any).postMessage({ type: 'DONE' } as OutMsg);
       return;
     }
@@ -142,19 +134,18 @@ self.onmessage = async (e: MessageEvent<InMsg>) => {
       const { start, end } = msg;
       const rows = mapped.slice(start, end);
       const errs = errorsAll.slice(start, end);
+      const windowErrorCount = errs.reduce((acc, e) => acc + (e && Object.keys(e).length ? 1 : 0), 0);
       (self as any).postMessage({
         type: 'WINDOW_DATA',
         start,
         end,
         rows,
         errors: errs,
+        windowErrorCount,
       } as OutMsg);
       return;
     }
   } catch (err: any) {
-    (self as any).postMessage({
-      type: 'ERROR',
-      error: err?.message || String(err),
-    } as OutMsg);
+    (self as any).postMessage({ type: 'ERROR', error: err?.message || String(err) } as OutMsg);
   }
 };

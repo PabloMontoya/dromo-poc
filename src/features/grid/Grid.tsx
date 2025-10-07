@@ -30,17 +30,17 @@ export default function Grid() {
 
       content = (
         <>
-          <span style={{ width: 320, display: 'inline-block' }}>{r?.transaction_id ?? ''}</span>
-          <span style={{ width: 120, display: 'inline-block' }}>{r?.amount ?? ''}</span>
-          <span style={{ width: 140, display: 'inline-block' }}>{r?.status ?? ''}</span>
-          <span style={{ width: 200, display: 'inline-block' }}>{r?.transaction_date ?? ''}</span>
-          <span style={{ color: 'crimson' }}>{errorFields.join(', ')}</span>
+          <span className="cell id">{r?.transaction_id ?? ''}</span>
+          <span className="cell num">{r?.amount ?? ''}</span>
+          <span className="cell st">{r?.status ?? ''}</span>
+          <span className="cell dt">{r?.transaction_date ?? ''}</span>
+          <span className="cell err">{errorFields.join(', ')}</span>
         </>
       );
     }
 
     return (
-      <div style={{ ...style, display: 'flex', alignItems: 'center', gap: 12, padding: '0 8px' }}>
+      <div style={style} className="row">
         {content}
       </div>
     );

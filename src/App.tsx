@@ -8,6 +8,7 @@ import {
   setReady,
   setWindow,
   setError,
+  setWindowErrorCount,
 } from './features/upload/uploadSlice';
 import Controls from './features/controls/Controls';
 import Grid from './features/grid/Grid';
@@ -43,17 +44,13 @@ export default function App() {
         case 'READY':
           // After PARSE_HEADERS: total can be 0, headers populated.
           // After PARSE_AND_VALIDATE: total > 0, headers already known.
-          dispatch(setReady({ total: msg.total, headers: msg.headers }));
+          dispatch(setReady({ total: msg.total, headers: msg.headers, errorsTotal: msg.errorsTotal }));
           break;
         case 'WINDOW_DATA':
-          dispatch(
-            setWindow({
-              start: msg.start,
-              end: msg.end,
-              rows: msg.rows,
-              errors: msg.errors,
-            })
-          );
+          dispatch(setWindow({
+            start: msg.start, end: msg.end, rows: msg.rows, errors: msg.errors
+          }));
+          dispatch(setWindowErrorCount(msg.windowErrorCount));
           break;
         case 'DONE':
           dispatch(setPhase('done'));
